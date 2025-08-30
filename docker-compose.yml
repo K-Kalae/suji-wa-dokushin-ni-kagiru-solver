@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16
+    container_name: sudoku-db
+    environment:
+      POSTGRES_DB: sudoku
+      POSTGRES_USER: sudoku
+      POSTGRES_PASSWORD: sudoku
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sudoku -d sudoku"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sudoku_net
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    container_name: sudoku-api
+    environment:
+      - DATABASE_URL=postgresql+psycopg://sudoku:sudoku@db:5432/sudoku
+      - STORAGE_DIR=/app/storage
+      - TESSERACT_CMD=/usr/bin/tesseract
+      - USE_CNN_FALLBACK=0
+      - ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
+      - DEBUG=false
+      - LOG_LEVEL=INFO
+    volumes:
+      - storage:/app/storage
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - sudoku_net
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile.client
+    container_name: sudoku-client
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    networks:
+      - sudoku_net
+
+volumes:
+  pgdata:
+    driver: local
+  storage:
+    driver: local
+
+networks:
+  sudoku_net:
+    driver: bridge
